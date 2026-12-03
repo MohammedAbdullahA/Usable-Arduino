@@ -1,0 +1,1734 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Rig Controller</title>
+<style>
+  :root {
+    --bg: #121212;
+    --panel: #1e1e1e;
+    --panel-border: #333;
+    --text: #f0f0f0;
+    --text-dim: #a8a8a8;
+    --accent: #2d7dd2;
+    --accent-dim: #1f5a94;
+    --amber: #c98a12;
+    --green: #2ecc71;
+    --red: #d3352b;
+    --red-dark: #8b0000;
+  }
+
+  * , *::before, *::after { box-sizing: border-box; }
+
+  html { font-size: 18px; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+
+  button {
+    font-family: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  input {
+    font-family: inherit;
+  }
+
+  .unsupported {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: var(--bg);
+    z-index: 2000;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 2rem;
+  }
+  body.no-serial .unsupported { display: flex; }
+  body.no-serial .app { display: none; }
+  .unsupported-box { max-width: 32rem; }
+  .unsupported-box h1 { color: var(--red); }
+
+  /* --- Header --- */
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 600;
+    background: var(--bg);
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.9rem 1.25rem;
+    border-bottom: 1px solid var(--panel-border);
+    flex-wrap: wrap;
+  }
+  header h1 { font-size: 1.3rem; margin: 0; margin-right: auto; }
+
+  .status-pill {
+    padding: 0.5rem 1rem;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 0.95rem;
+    background: #444;
+  }
+  .status-pill.connecting { background: var(--amber); color: #111; }
+  .status-pill.connected { background: var(--green); color: #0a2b16; }
+  .status-pill.disconnected { background: #555; color: #eee; }
+
+  .btn-connect {
+    min-height: 60px;
+    min-width: 160px;
+    padding: 0.5rem 1.25rem;
+    font-size: 1.05rem;
+    font-weight: 700;
+    border-radius: 10px;
+    border: 2px solid var(--accent);
+    background: var(--accent);
+    color: #fff;
+  }
+  .btn-connect:active { background: var(--accent-dim); }
+  .btn-connect.disconnect { background: #444; border-color: #666; }
+
+  /* --- Connect screen --- */
+  .connect-screen {
+    display: none;
+    min-height: 70vh;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 1.5rem;
+    text-align: center;
+    padding: 2rem;
+  }
+  body.state-disconnected .connect-screen { display: flex; }
+  body.state-disconnected .main-app { display: none; }
+  .connect-screen p { color: var(--text-dim); max-width: 34rem; font-size: 1.05rem; }
+  .btn-big-connect {
+    min-height: 100px;
+    min-width: 280px;
+    font-size: 1.4rem;
+    font-weight: 800;
+    border-radius: 14px;
+    border: 3px solid var(--accent);
+    background: var(--accent);
+    color: #fff;
+  }
+  .btn-big-connect:active { background: var(--accent-dim); }
+
+  /* --- Banners --- */
+  .banner {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    padding: 0.85rem 1rem;
+    font-weight: 700;
+    font-size: 1.1rem;
+    flex-wrap: wrap;
+  }
+  .banner.fault { background: #3a1010; border-bottom: 3px solid var(--red); color: #ffb3ab; }
+  .banner.lost { background: #3a2c10; border-bottom: 3px solid var(--amber); color: #ffd98a; }
+  body.state-fault .banner.fault { display: flex; }
+  body.state-lost .banner.lost { display: flex; }
+  .banner button {
+    min-height: 48px;
+    padding: 0.5rem 1.25rem;
+    border-radius: 8px;
+    border: 2px solid currentColor;
+    background: transparent;
+    color: inherit;
+    font-weight: 700;
+    font-size: 1rem;
+  }
+
+  /* --- Main layout --- */
+  .main-app { display: block; }
+  main {
+    display: grid;
+    grid-template-columns: 1.1fr 140px 1fr;
+    gap: 1rem;
+    padding: 1rem 1.25rem 1.25rem;
+  }
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; padding-bottom: 6.5rem; }
+  }
+
+  /* --- Big vertical STOP (middle column) ---
+     Same soft STOP as the header button, but impossible to miss: it runs
+     the full height of the controls. The label is sticky so the word stays
+     in view however far the page is scrolled. */
+  .stop-col { display: flex; }
+  .bigstop {
+    width: 100%;
+    min-height: 100%;
+    padding: 0;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    border-radius: 14px;
+    border: 4px solid var(--amber);
+    background: #4a3505;
+    color: #ffd97a;
+  }
+  .bigstop:active:not(:disabled) { background: #2e2103; }
+  .bigstop:disabled { opacity: 0.35; cursor: not-allowed; }
+  .bigstop-label {
+    position: sticky;
+    top: calc(50vh - 5rem);
+    padding: 2rem 0;
+    /* Reads bottom-to-top: letter bottoms face right, tops face left. */
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    font-size: 3.2rem;
+    font-weight: 900;
+    letter-spacing: 0.35em;
+  }
+  /* HOLD / RESUME sits above STOP in the middle column. HOLD pauses the
+     motion smoothly and keeps the target; RESUME finishes it from there. */
+  .stop-col { flex-direction: column; gap: 0.75rem; }
+  .bigstop { flex: 1; min-height: 0; }
+  .bighold {
+    position: sticky;
+    top: 7.2rem;
+    z-index: 1;
+    width: 100%;
+    min-height: 150px;
+    padding: 0.5rem 0.25rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    border-radius: 14px;
+    border: 4px solid var(--accent);
+    background: #10304f;
+    color: #cfe6ff;
+    font-size: 1.3rem;
+    font-weight: 900;
+    letter-spacing: 0.05em;
+  }
+  .bighold .icon { font-size: 2rem; line-height: 1; }
+  .bighold:active:not(:disabled) { background: #0a2238; }
+  .bighold.resume { border-color: var(--green); background: #0f3a22; color: #b9f5cf; }
+  .bighold:disabled { opacity: 0.35; cursor: not-allowed; }
+  /* Single column (phones, portrait): a full-height vertical bar no longer
+     fits, so STOP becomes a full-width bar pinned to the bottom of the
+     screen — it's the only soft STOP on the page, so it must stay
+     reachable. Placed after the rules above so it overrides them. */
+  @media (max-width: 900px) {
+    .stop-col {
+      position: fixed;
+      left: 0; right: 0; bottom: 0;
+      z-index: 500;
+      padding: 0.6rem 1rem;
+      background: var(--bg);
+      border-top: 1px solid var(--panel-border);
+    }
+    .bigstop { min-height: 76px; align-items: center; }
+    .bigstop-label {
+      position: static;
+      padding: 0;
+      writing-mode: horizontal-tb;
+      transform: none;
+      font-size: 1.8rem;
+    }
+    .stop-col { flex-direction: row; }
+    .bighold {
+      position: static;
+      flex: 0 0 38%;
+      min-height: 76px;
+      flex-direction: row;
+      font-size: 1.2rem;
+    }
+    .bighold .icon { font-size: 1.4rem; }
+  }
+
+  .col { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+  /* Inputs default to ~20 characters wide; without this a phone-width
+     column can't shrink below them and the page scrolls sideways. */
+  .num-input, .adv-grid input, .text-input { min-width: 0; }
+  .adv-grid > div { min-width: 0; }
+
+  .panel {
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    padding: 1rem 1.1rem;
+    background: var(--panel);
+  }
+  .panel h2 {
+    margin: 0 0 0.9rem;
+    font-size: 1.15rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .hint { color: var(--text-dim); font-size: 0.9rem; margin: 0.4rem 0 0.9rem; }
+  .panel-divider {
+    border: none;
+    border-top: 1px solid var(--panel-border);
+    margin: 1.1rem 0 0.9rem;
+  }
+  .sub-label { font-size: 0.95rem; font-weight: 600; margin-bottom: 0.5rem; }
+
+  .field-row {
+    display: flex;
+    align-items: stretch;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+  }
+  label { display: block; font-weight: 600; margin-bottom: 0.4rem; font-size: 1rem; }
+
+  .num-input {
+    flex: 1;
+    min-height: 60px;
+    font-size: 1.3rem;
+    padding: 0.5rem 0.85rem;
+    border-radius: 10px;
+    border: 2px solid var(--panel-border);
+    background: #141414;
+    color: var(--text);
+  }
+  .num-input:focus { outline: none; border-color: var(--accent); }
+  .num-input.invalid { border-color: var(--red); }
+
+  .btn-sign {
+    min-width: 60px;
+    min-height: 60px;
+    font-size: 1.4rem;
+    font-weight: 800;
+    border-radius: 10px;
+    border: 2px solid var(--panel-border);
+    background: #262626;
+    color: var(--text);
+  }
+  .btn-sign:active { background: #333; }
+
+  .error-text {
+    color: var(--red);
+    font-size: 0.9rem;
+    min-height: 1.2em;
+    margin: -0.2rem 0 0.6rem;
+  }
+
+  .btn-action {
+    width: 100%;
+    min-height: 80px;
+    font-size: 1.25rem;
+    font-weight: 800;
+    border-radius: 12px;
+    border: 2px solid var(--accent);
+    background: var(--accent);
+    color: #fff;
+  }
+  .btn-action:active:not(:disabled) { background: var(--accent-dim); }
+  .btn-action:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .btn-action.amber { border-color: var(--amber); background: var(--amber); color: #1a1200; }
+  .btn-action.amber:active:not(:disabled) { background: #a3730f; }
+
+  /* --- Emergency stop ---
+     Lives inside the sticky header (not position:fixed) so it's always
+     visible without ever floating on top of — and hiding — other panel
+     content underneath it. */
+  .estop {
+    min-width: 180px;
+    min-height: 84px;
+    border-radius: 14px;
+    border: 4px solid #ff6b5f;
+    background: var(--red-dark);
+    color: #fff;
+    font-size: 1.25rem;
+    font-weight: 900;
+    letter-spacing: 0.03em;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.5);
+  }
+  .estop:active { background: #5a0000; }
+  .estop:disabled { opacity: 0.35; cursor: not-allowed; }
+
+
+  /* --- Status panel --- */
+  .status-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+  }
+  .status-item {
+    background: #141414;
+    border-radius: 10px;
+    padding: 0.75rem;
+    border: 1px solid var(--panel-border);
+  }
+  .status-item .label { color: var(--text-dim); font-size: 0.85rem; margin-bottom: 0.25rem; }
+  .status-item .value { font-size: 1.4rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .status-item.full { grid-column: 1 / -1; }
+  #stateItem.motion-idle .value { color: var(--green); }
+  #stateItem.motion-moving .value { color: var(--amber); }
+  #stateItem.motion-fault .value { color: var(--red); }
+
+  /* --- Advanced panel --- */
+  details.panel summary {
+    cursor: pointer;
+    font-size: 1.15rem;
+    font-weight: 700;
+    list-style: none;
+  }
+  details.panel summary::-webkit-details-marker { display: none; }
+  details.panel summary::before { content: "▸ "; }
+  details[open].panel summary::before { content: "▾ "; }
+  .adv-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+    margin-top: 1rem;
+  }
+  .adv-grid label { font-size: 0.9rem; }
+  .adv-grid input {
+    width: 100%;
+    min-height: 54px;
+    font-size: 1.1rem;
+    padding: 0.4rem 0.6rem;
+    border-radius: 8px;
+    border: 2px solid var(--panel-border);
+    background: #141414;
+    color: var(--text);
+  }
+  .btn-apply {
+    min-height: 54px;
+    padding: 0 1.5rem;
+    font-size: 1rem;
+    font-weight: 700;
+    border-radius: 8px;
+    border: 2px solid var(--panel-border);
+    background: #262626;
+    color: var(--text);
+    margin-top: 1rem;
+  }
+
+  /* --- Log --- */
+  .log {
+    margin-top: 1rem;
+    min-height: 10rem;
+    overflow-y: auto;
+    background: #0c0c0c;
+    border-radius: 8px;
+    border: 1px solid var(--panel-border);
+    padding: 0.6rem 0.75rem;
+    font-family: "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.85rem;
+    line-height: 1.5;
+    max-height: 60vh;
+  }
+  .log-line { white-space: pre-wrap; word-break: break-all; }
+  .log-line.tx { color: #7ec8ff; }
+  .log-line.rx { color: #c8ffb0; }
+  .log-line.err { color: #ff9a90; }
+  .log-line.sys { color: var(--text-dim); }
+
+  /* --- Modal --- */
+  .modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.6);
+    z-index: 1000;
+    align-items: center;
+    justify-content: center;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 14px;
+    padding: 1.5rem;
+    max-width: 26rem;
+    text-align: center;
+  }
+  .modal h3 { margin-top: 0; }
+  .modal-actions { display: flex; gap: 0.75rem; margin-top: 1.25rem; }
+  .modal-actions button {
+    flex: 1;
+    min-height: 64px;
+    font-size: 1.1rem;
+    font-weight: 700;
+    border-radius: 10px;
+    border: 2px solid var(--panel-border);
+  }
+  .modal-actions .confirm { background: var(--amber); border-color: var(--amber); color: #1a1200; }
+  .modal-actions .cancel { background: #262626; color: var(--text); }
+  .modal-actions .go { background: var(--green); border-color: var(--green); color: #0a2b16; }
+
+  /* --- v2: Set-0 buttons, HELD state --- */
+  .btn-mini {
+    margin-top: 0.5rem;
+    min-height: 44px;
+    padding: 0 0.9rem;
+    font-size: 0.9rem;
+    font-weight: 700;
+    border-radius: 8px;
+    border: 2px solid var(--panel-border);
+    background: #262626;
+    color: var(--text);
+  }
+  .btn-mini:disabled { opacity: 0.4; cursor: not-allowed; }
+  #stateItem.motion-held .value { color: #7ec8ff; }
+
+  /* --- v2: jog bar + defect pins --- */
+  .jogbar {
+    position: relative;
+    height: 64px;
+    margin: 0.4rem 0 0.3rem;
+    border-radius: 10px;
+    background: #141414;
+    border: 2px solid var(--panel-border);
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: pointer;
+    overflow: hidden;
+  }
+  .jogbar.disabled { opacity: 0.4; cursor: not-allowed; }
+  .jogbar-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent-dim); }
+  .jogbar-now { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: #fff; }
+  .jogbar-target {
+    display: none;
+    position: absolute;
+    top: 50%;
+    width: 30px; height: 30px;
+    margin: -15px 0 0 -15px;
+    border-radius: 50%;
+    background: var(--amber);
+    border: 3px solid #fff;
+  }
+  .jogbar.dragging .jogbar-target { display: block; }
+  .jogbar-pin { position: absolute; bottom: 0; width: 3px; height: 18px; margin-left: -1px; background: #ff9a90; }
+  .jogbar-scale {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    color: var(--text-dim);
+    font-size: 0.85rem;
+    font-variant-numeric: tabular-nums;
+  }
+  #jogReadout { color: var(--text); font-weight: 700; }
+  .nudge-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; margin: 0.6rem 0 0.8rem; }
+  .nudge-row button {
+    min-height: 56px;
+    font-size: 1.05rem;
+    font-weight: 800;
+    border-radius: 10px;
+    border: 2px solid var(--panel-border);
+    background: #262626;
+    color: var(--text);
+  }
+  .nudge-row button:disabled, .pin-actions button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 0 0.75rem; }
+  .two-col .num-input { width: 100%; min-width: 0; }
+  .two-col label { font-size: 0.92rem; }
+  .text-input {
+    width: 100%;
+    min-height: 54px;
+    font-size: 1.1rem;
+    padding: 0.4rem 0.7rem;
+    border-radius: 10px;
+    border: 2px solid var(--panel-border);
+    background: #141414;
+    color: var(--text);
+    margin-bottom: 0.8rem;
+  }
+  .pin-list { list-style: none; margin: 0.75rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+  .pin-row {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 0.6rem;
+    align-items: center;
+    background: #141414;
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 0.5rem 0.6rem;
+  }
+  .pin-num { font-weight: 900; font-size: 1.1rem; color: #ff9a90; min-width: 3.2rem; }
+  .pin-pos { font-variant-numeric: tabular-nums; font-weight: 700; }
+  .pin-note {
+    width: 100%;
+    margin-top: 0.3rem;
+    min-height: 40px;
+    font-size: 0.95rem;
+    padding: 0.3rem 0.5rem;
+    border-radius: 8px;
+    border: 1px solid var(--panel-border);
+    background: #0c0c0c;
+    color: var(--text);
+  }
+  .pin-actions { display: flex; gap: 0.4rem; }
+  .pin-actions button {
+    min-height: 52px;
+    min-width: 60px;
+    font-weight: 800;
+    font-size: 1rem;
+    border-radius: 8px;
+    border: 2px solid var(--accent);
+    background: var(--accent);
+    color: #fff;
+  }
+  .pin-actions button.del { border-color: var(--panel-border); background: #262626; color: var(--text); min-width: 48px; }
+  .empty-pins { color: var(--text-dim); font-size: 0.9rem; }
+  .file-row { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.75rem; }
+  .file-row .btn-apply { margin-top: 0; }
+
+  /* --- v2: borescope --- */
+  .caution {
+    border: 2px solid var(--amber);
+    background: #3a2c10;
+    color: #ffd98a;
+    border-radius: 10px;
+    padding: 0.7rem 0.8rem;
+    font-size: 0.92rem;
+    margin: 0.3rem 0 0.9rem;
+  }
+  .bs-progress { font-weight: 700; margin: 0.7rem 0 0; min-height: 1.3em; color: #7ec8ff; }
+</style>
+</head>
+<body class="no-serial state-disconnected">
+
+  <div class="unsupported">
+    <div class="unsupported-box">
+      <h1>Web Serial not available</h1>
+      <p>This browser doesn't support the Web Serial API. Open this page in <strong>Chrome</strong> or <strong>Edge</strong>.
+      On some Android devices/versions you may need to enable
+      <code>chrome://flags/#enable-experimental-web-platform-features</code>. See the project README for details.</p>
+    </div>
+  </div>
+
+  <div class="app">
+    <header>
+      <h1>Rig Controller</h1>
+      <span id="statusPill" class="status-pill disconnected">Disconnected</span>
+      <button id="connectBtn" class="btn-connect">Connect</button>
+      <button id="estopBtn" class="estop" disabled>EMERGENCY<br>STOP</button>
+    </header>
+
+    <div id="lostBanner" class="banner lost">
+      ⚠ Connection lost — attempting to reconnect requires tapping Connect again.
+    </div>
+    <div id="faultBanner" class="banner fault">
+      <span id="faultReason">⛔ FAULT — motion locked</span>
+      <button id="clearFaultBtn">Clear Fault</button>
+    </div>
+
+    <div class="connect-screen">
+      <h2>Connect to Arduino</h2>
+      <p>Plug the tablet into the Arduino Uno via a data-capable USB OTG cable, then tap Connect
+        and select the Arduino's serial port from the browser prompt.</p>
+      <button id="bigConnectBtn" class="btn-big-connect">Connect to Arduino</button>
+    </div>
+
+    <div class="main-app">
+      <main>
+        <div class="col">
+          <section class="panel">
+            <h2>Back-and-Forth (Motor 1)</h2>
+            <label for="rotateInput">Advance speed (RPM)</label>
+            <div class="field-row">
+              <button type="button" class="btn-sign" data-sign-for="rotateInput">±</button>
+              <input id="rotateInput" class="num-input" type="text" inputmode="decimal"
+                     placeholder="e.g. 30" autocomplete="off">
+            </div>
+            <div id="rotateError" class="error-text"></div>
+            <p class="hint">Positive = motor shaft clockwise, negative = counter-clockwise — the worm screw converts this into the jig advancing/retracting along its track. Spins continuously until STOP (smooth ~1s ramp-down — normal way to stop) or EMERGENCY STOP (instant cut, emergencies only).</p>
+            <button id="rotateBtn" class="btn-action" disabled>Spin</button>
+
+            <hr class="panel-divider">
+            <div class="sub-label">Move a distance at speed</div>
+            <label for="moveToDistInput">Distance (mm)</label>
+            <div class="field-row">
+              <button type="button" class="btn-sign" data-sign-for="moveToDistInput">±</button>
+              <input id="moveToDistInput" class="num-input" type="text" inputmode="decimal"
+                     placeholder="e.g. 500" autocomplete="off">
+            </div>
+            <label for="moveToRpmInput">Speed (RPM)</label>
+            <div class="field-row">
+              <input id="moveToRpmInput" class="num-input" type="text" inputmode="decimal"
+                     placeholder="e.g. 1200" autocomplete="off">
+            </div>
+            <div id="moveToError" class="error-text"></div>
+            <p class="hint">Moves the jig this distance at this RPM, then stops automatically on arrival — the one-shot "run the jig end to end at speed X" control. Positive = away from home, negative = back toward home; speed is always positive.</p>
+            <button id="moveToBtn" class="btn-action" disabled>Go</button>
+          </section>
+
+          <section class="panel">
+            <h2>Rotary (Motor 2)</h2>
+            <label for="rotaryInput">Rotary speed (RPM)</label>
+            <div class="field-row">
+              <button type="button" class="btn-sign" data-sign-for="rotaryInput">±</button>
+              <input id="rotaryInput" class="num-input" type="text" inputmode="decimal"
+                     placeholder="e.g. 60 or -60" autocomplete="off">
+            </div>
+            <div id="rotaryError" class="error-text"></div>
+            <p class="hint">Positive = forward, negative = reverse. Runs continuously until STOP.</p>
+            <button id="rotaryBtn" class="btn-action" disabled>Spin</button>
+          </section>
+
+          <section class="panel">
+            <h2>Home</h2>
+            <p class="hint">Returns both motors to position 0.</p>
+            <button id="homeBtn" class="btn-action amber" disabled>Home</button>
+          </section>
+
+          <section class="panel">
+            <h2>Profiles</h2>
+            <p class="hint"><strong>WT</strong> — Motor 2 rotates 90°, waits 8s, four times in a row (one full turn in quarter-turn steps), at the speed below.</p>
+            <label for="wtRpmInput">Rotary speed (RPM)</label>
+            <div class="field-row">
+              <input id="wtRpmInput" class="num-input" type="text" inputmode="decimal"
+                     placeholder="e.g. 60 or -60" autocomplete="off">
+            </div>
+            <div id="wtError" class="error-text"></div>
+            <button id="profileWTBtn" class="btn-action" disabled>Run WT</button>
+
+            <p class="hint" style="margin-top:1.1rem;"><strong>UT</strong> — Motor 2 spins continuously at the rotary speed below while Motor 1 drives back toward home at the linear speed below; both stop the instant Motor 1 hits the home switch.</p>
+            <label for="utRotaryRpmInput">Rotary speed (RPM)</label>
+            <div class="field-row">
+              <input id="utRotaryRpmInput" class="num-input" type="text" inputmode="decimal"
+                     placeholder="e.g. 60 or -60" autocomplete="off">
+            </div>
+            <label for="utLinearRpmInput">Linear speed (RPM)</label>
+            <div class="field-row">
+              <input id="utLinearRpmInput" class="num-input" type="text" inputmode="decimal"
+                     placeholder="e.g. 120" autocomplete="off">
+            </div>
+            <div id="utError" class="error-text"></div>
+            <button id="profileUTBtn" class="btn-action" disabled>Run UT</button>
+
+            <p class="hint" style="margin-top:1.1rem;"><strong>Eddy Current</strong> — fixed preset: the jig moves forward 1000 mm at 600 RPM. Run this from the home position.</p>
+            <button id="profileECBtn" class="btn-action" disabled>Run Eddy Current</button>
+          </section>
+
+          <section class="panel">
+            <h2>Borescope profile</h2>
+            <p class="hint">Scans the inside of a bore in straight passes. The jig first finds the home switch, then moves out to <strong>bore length + 100 mm</strong> and waits while you set up the borescope. Once you confirm, every pass brings the product in to home (where the camera enters), rests 1 s, then takes it back out to the far end of the bore — never further, so the camera can't come out — rests 1 s, turns the product and repeats until the full 360° is covered.</p>
+            <div class="two-col">
+              <div>
+                <label for="bsLengthInput">Bore length (mm)</label>
+                <div class="field-row"><input id="bsLengthInput" class="num-input" type="text" inputmode="decimal" placeholder="e.g. 600" autocomplete="off"></div>
+              </div>
+              <div>
+                <label for="bsCoverageInput">Degrees seen per pass</label>
+                <div class="field-row"><input id="bsCoverageInput" class="num-input" type="text" inputmode="decimal" placeholder="e.g. 120" autocomplete="off"></div>
+              </div>
+              <div>
+                <label for="bsLinearRpmInput">Linear speed (RPM)</label>
+                <div class="field-row"><input id="bsLinearRpmInput" class="num-input" type="text" inputmode="decimal" placeholder="e.g. 120" autocomplete="off"></div>
+              </div>
+              <div>
+                <label for="bsRotaryRpmInput">Rotary speed (RPM)</label>
+                <div class="field-row"><input id="bsRotaryRpmInput" class="num-input" type="text" inputmode="decimal" placeholder="e.g. 10" autocomplete="off"></div>
+              </div>
+            </div>
+            <div id="bsError" class="error-text"></div>
+            <p id="bsPlan" class="hint">Inputs: the bore length, how many degrees the camera sees in one pass (e.g. 120° → 3 passes), and the two motor speeds.</p>
+            <div class="caution">⚠ <strong>Caution:</strong> high speed can damage the product or the borescope. Start slow, keep your eyes on the camera and the product for the whole run, and press HOLD or STOP the moment anything looks wrong.</div>
+            <button id="profileBSBtn" class="btn-action" disabled>Run Borescope</button>
+            <div id="bsProgress" class="bs-progress"></div>
+          </section>
+        </div>
+
+        <div class="stop-col">
+          <button id="holdBtn" class="bighold" disabled>
+            <span id="holdIcon" class="icon">⏸</span><span id="holdLabel">HOLD</span>
+          </button>
+          <button id="bigStopBtn" class="bigstop" disabled aria-label="Stop">
+            <span class="bigstop-label">STOP</span>
+          </button>
+        </div>
+
+        <div class="col">
+          <section class="panel">
+            <h2>Live Status</h2>
+            <div class="status-grid">
+              <div class="status-item">
+                <div class="label">Motor 1 — jig position</div>
+                <div id="pos1Deg" class="value">0.0 mm</div>
+                <button id="zero1Btn" class="btn-mini" disabled title="Make the jig's current position 0.0 mm">Set 0</button>
+              </div>
+              <div class="status-item">
+                <div class="label">Motor 2 (rotary)</div>
+                <div id="pos2Steps" class="value">0.0°</div>
+                <button id="zero2Btn" class="btn-mini" disabled title="Make the product's current angle 0.0°">Set 0</button>
+              </div>
+              <div id="stateItem" class="status-item full motion-idle">
+                <div class="label">Motion state</div>
+                <div id="motionState" class="value">IDLE</div>
+              </div>
+              <div class="status-item full">
+                <div class="label">Last command</div>
+                <div id="lastCommand" class="value" style="font-size:1rem;">—</div>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <h2>Jog &amp; defect pins</h2>
+            <p class="hint">During a scan: tap <strong>HOLD</strong>, press and drag along the bar to move the jig (it stops as soon as you let go), fine-tune with the mm buttons, tap <strong>Record defect</strong>, then <strong>RESUME</strong> — the scan carries on from where it was. Later (e.g. after rework) open the saved file and tap <strong>Go</strong> on a pin to return to that defect.</p>
+            <label for="partIdInput">Part / serial no.</label>
+            <input id="partIdInput" class="text-input" type="text" autocomplete="off" placeholder="e.g. SN-12345">
+            <div class="sub-label">Move the jig</div>
+            <div id="jogBar" class="jogbar disabled" role="slider" aria-label="Jig position (press and drag)">
+              <div id="jogFill" class="jogbar-fill"></div>
+              <div id="jogPins"></div>
+              <div id="jogNow" class="jogbar-now"></div>
+              <div id="jogTarget" class="jogbar-target"></div>
+            </div>
+            <div class="jogbar-scale"><span id="jogMinLbl">0 mm</span><span id="jogReadout">—</span><span id="jogMaxLbl">0 mm</span></div>
+            <div class="nudge-row">
+              <button type="button" data-nudge="-5" disabled>−5 mm</button>
+              <button type="button" data-nudge="-1" disabled>−1 mm</button>
+              <button type="button" data-nudge="1" disabled>+1 mm</button>
+              <button type="button" data-nudge="5" disabled>+5 mm</button>
+            </div>
+            <div class="two-col">
+              <div>
+                <label for="jogRpmInput">Jog / Go speed (RPM)</label>
+                <div class="field-row"><input id="jogRpmInput" class="num-input" type="text" inputmode="decimal" value="120" autocomplete="off"></div>
+              </div>
+              <div>
+                <label for="goRotaryRpmInput">Go rotary speed (RPM)</label>
+                <div class="field-row"><input id="goRotaryRpmInput" class="num-input" type="text" inputmode="decimal" value="10" autocomplete="off"></div>
+              </div>
+            </div>
+            <div id="jogError" class="error-text"></div>
+            <button id="recordPinBtn" class="btn-action amber" disabled>Record defect</button>
+            <ul id="pinList" class="pin-list"></ul>
+            <div class="file-row">
+              <button type="button" id="savePinsBtn" class="btn-apply">Save pins to file</button>
+              <button type="button" id="openPinsBtn" class="btn-apply">Open pins file</button>
+              <button type="button" id="clearPinsBtn" class="btn-apply">Clear pins</button>
+              <input id="openPinsFile" type="file" accept=".json,application/json" hidden>
+            </div>
+            <hr class="panel-divider">
+            <div class="sub-label">Datum — so pins line up next time</div>
+            <p class="hint">Pins are measured from the datum. Before recording on a part, and again when it comes back: tap <strong>Find home switch</strong> (the jig's 0 becomes 5 mm off the home switch), then turn the product to its reference mark and tap <strong>Set 0</strong> under Motor 2.</p>
+            <button id="seekHomeBtn" class="btn-action" disabled>Find home switch</button>
+          </section>
+
+          <details class="panel">
+            <summary>Advanced — speed &amp; acceleration</summary>
+            <div class="adv-grid">
+              <div>
+                <label for="speed1">Motor 1 max speed (steps/s)</label>
+                <input id="speed1" type="text" inputmode="decimal" placeholder="1200">
+              </div>
+              <div>
+                <label for="accel1">Motor 1 acceleration (steps/s²)</label>
+                <input id="accel1" type="text" inputmode="decimal" placeholder="80000">
+              </div>
+              <div>
+                <label for="stopDecel1">Motor 1 STOP deceleration (steps/s²)</label>
+                <input id="stopDecel1" type="text" inputmode="decimal" placeholder="400000">
+              </div>
+              <div>
+                <label for="speed2">Motor 2 max speed (steps/s)</label>
+                <input id="speed2" type="text" inputmode="decimal" placeholder="3000">
+              </div>
+              <div>
+                <label for="accel2">Motor 2 acceleration (steps/s²)</label>
+                <input id="accel2" type="text" inputmode="decimal" placeholder="1500">
+              </div>
+            </div>
+            <div id="advError" class="error-text"></div>
+            <button id="applyAdvBtn" class="btn-apply">Apply</button>
+          </details>
+
+          <details class="panel" open>
+            <summary>Serial Log</summary>
+            <div id="log" class="log"></div>
+          </details>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div id="homeModal" class="modal-backdrop">
+    <div class="modal">
+      <h3>Confirm Home</h3>
+      <p>Return both Motor 1 and Motor 2 to position 0?</p>
+      <div class="modal-actions">
+        <button class="cancel" id="homeCancelBtn">Cancel</button>
+        <button class="confirm" id="homeConfirmBtn">Home</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="bsReadyModal" class="modal-backdrop">
+    <div class="modal">
+      <h3>Is the borescope set and ready?</h3>
+      <p id="bsReadyText">The jig is at the set-up position. Insert and secure the borescope and check the camera view.</p>
+      <p class="hint">The first pass brings the product in to home.</p>
+      <div class="modal-actions">
+        <button class="cancel" id="bsCancelBtn">Cancel run</button>
+        <button class="go" id="bsGoBtn">Ready — start</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function () {
+  "use strict";
+
+  const STEPS_PER_REV = 1600; // must match firmware STEPS_PER_REV (Motor 1, DM860H driver)
+  const STEPS_PER_REV_2 = 1600; // must match firmware STEPS_PER_REV_2 (Motor 2, generic driver) — change if driver DIP differs
+  const DEG_PER_MM = 72; // Motor 1 shaft degrees per 1 mm of jig travel (worm screw: 5 mm per turn)
+  const ROTARY_MIN = -100000, ROTARY_MAX = 100000;
+  const MOVE_TO_DEG_MIN = -1000000, MOVE_TO_DEG_MAX = 1000000; // must match firmware ROTATE_DEG_MIN/MAX
+  // Inspectors enter millimetres (same unit as the Live Status position);
+  // the firmware still takes degrees, so the page converts (mm x DEG_PER_MM)
+  // before sending MOVE_TO. Limits are the firmware's degree limits
+  // expressed in whole mm (±13888 mm).
+  const MOVE_TO_MM_MAX = Math.floor(MOVE_TO_DEG_MAX / DEG_PER_MM);
+  const MOVE_TO_MM_MIN = -MOVE_TO_MM_MAX;
+  function mmToDegrees(mm) {
+    // Rounded to 0.001° so the command stays short (firmware line buffer is 64 chars).
+    return +(mm * DEG_PER_MM).toFixed(3);
+  }
+  function validateDistance(raw) {
+    const r = validateFloat(raw, MOVE_TO_MM_MIN, MOVE_TO_MM_MAX);
+    if (r.ok && r.value === 0) return { ok: false, msg: "Must be non-zero." };
+    return r;
+  }
+  const STEPS_PER_MM = STEPS_PER_REV * DEG_PER_MM / 360; // 320 — must match firmware STEPS_PER_MM
+  // The drag bar spans the jig's usable travel from the datum (0 = 5 mm off
+  // the home switch). During a borescope scan it spans 0 … bore length.
+  const JOG_BAR_MAX_MM = 1130;
+  const JOG_SEND_MS = 100; // drag bar: send the new target at most 10x a second (9600 baud)
+  const BS_CLEARANCE_MM = 100; // must match firmware BS_CLEARANCE_MM
+  const BS_LENGTH_MAX_MM = 10000; // must match firmware BS_LENGTH_MAX_MM
+  const PINS_STORE_KEY = "rigDefectPins";
+  const SPEED_MAX = 200000, ACCEL_MAX = 80000; // must match firmware ACCEL_MAX
+  const STOP_DECEL_MAX = 400000; // must match firmware STOP_DECEL_MAX
+  const PING_INTERVAL_MS = 1000;
+  const MAX_LOG_LINES = 400;
+
+  if (!("serial" in navigator)) {
+    document.body.classList.add("no-serial");
+    return;
+  }
+  document.body.classList.remove("no-serial");
+
+  const el = (id) => document.getElementById(id);
+
+  const state = {
+    connected: false,
+    connecting: false,
+    busy: false,
+    fault: false,
+    pos1: 0,
+    pos2: 0,
+    lastCommand: "—",
+    held: false,        // firmware reports HELD: paused, target kept, RESUME finishes it
+    holdPending: false, // HOLD sent, motors still slowing down
+    jogging: false,     // a JOG_TO from this page is in progress
+    bs: { active: false, phase: "", pass: 0, passes: 0, lengthMm: 0 },
+  };
+  let pins = [];         // { n, mm, deg, note, recordedAt }
+  let lastJogSendAt = 0;
+  let lastJogTargetMm = null;
+  let posWaiters = [];
+
+  let port = null;
+  let writer = null;
+  let reader = null;
+  let readBuffer = "";
+  let readLoopActive = false;
+  let pingTimer = null;
+
+  // ---------- Logging ----------
+  function appendLog(text, cls) {
+    const logEl = el("log");
+    const line = document.createElement("div");
+    line.className = "log-line " + (cls || "sys");
+    const ts = new Date().toLocaleTimeString([], { hour12: false });
+    line.textContent = "[" + ts + "] " + text;
+    logEl.appendChild(line);
+    while (logEl.childElementCount > MAX_LOG_LINES) {
+      logEl.removeChild(logEl.firstChild);
+    }
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  // ---------- Connection ----------
+  async function connect() {
+    state.connecting = true;
+    refreshUi();
+    try {
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 9600 });
+
+      state.connected = true;
+      state.connecting = false;
+      state.fault = false;
+      document.body.classList.remove("state-lost", "state-fault");
+
+      appendLog("Connected", "sys");
+      readLoop();
+      startPing();
+      refreshUi();
+      send("STATUS");
+    } catch (err) {
+      state.connecting = false;
+      state.connected = false;
+      appendLog("Connect failed: " + err.message, "err");
+      refreshUi();
+    }
+  }
+
+  async function disconnect(lost) {
+    stopPing();
+    readLoopActive = false;
+    try { if (reader) await reader.cancel(); } catch (_) {}
+    try { if (writer) { writer.releaseLock(); } } catch (_) {}
+    try { if (port) await port.close(); } catch (_) {}
+    reader = null;
+    writer = null;
+    port = null;
+    state.connected = false;
+    state.connecting = false;
+    state.busy = false;
+    clearMotionFlags();
+    endBorescope("");
+    document.body.classList.toggle("state-lost", !!lost);
+    if (!lost) document.body.classList.remove("state-fault");
+    appendLog(lost ? "Connection lost" : "Disconnected", lost ? "err" : "sys");
+    refreshUi();
+  }
+
+  async function readLoop() {
+    readLoopActive = true;
+    const textDecoder = new TextDecoderStream();
+    const readableClosed = port.readable.pipeTo(textDecoder.writable);
+    reader = textDecoder.readable.getReader();
+
+    try {
+      while (readLoopActive) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        readBuffer += value;
+        const lines = readBuffer.split("\n");
+        readBuffer = lines.pop() || "";
+        for (const line of lines) {
+          handleLine(line.replace(/\r$/, ""));
+        }
+      }
+    } catch (err) {
+      appendLog("Read error: " + err.message, "err");
+    } finally {
+      try { reader.releaseLock(); } catch (_) {}
+      readLoopActive = false;
+      try { await readableClosed; } catch (_) {}
+      if (state.connected) disconnect(true);
+    }
+  }
+
+  // Writes go through one queue: the drag bar sends up to 10 lines a second
+  // alongside the 1 s PING, and two overlapping getWriter() calls would make
+  // one of them fail and drop a command.
+  let sendChain = Promise.resolve();
+  async function writeLine(cmd) {
+    if (!port || !port.writable) return;
+    try {
+      writer = port.writable.getWriter();
+      await writer.write(new TextEncoder().encode(cmd + "\n"));
+    } catch (err) {
+      appendLog("Write error: " + err.message, "err");
+    } finally {
+      try { writer.releaseLock(); } catch (_) {}
+    }
+  }
+  function send(cmd, quiet) {
+    if (!port || !port.writable) return Promise.resolve();
+    sendChain = sendChain.then(() => writeLine(cmd), () => writeLine(cmd));
+    if (!quiet && cmd !== "PING" && cmd !== "STATUS") {
+      appendLog("→ " + cmd, "tx");
+      state.lastCommand = cmd;
+    }
+    return sendChain;
+  }
+  // Asks for a fresh POS line and resolves with { pos1, pos2 } (or null).
+  function requestPos() {
+    return new Promise((resolve) => {
+      const waiter = (p) => { clearTimeout(timer); resolve(p); };
+      const timer = setTimeout(() => {
+        posWaiters = posWaiters.filter((w) => w !== waiter);
+        resolve(null);
+      }, 1500);
+      posWaiters.push(waiter);
+      send("STATUS");
+    });
+  }
+  function clearMotionFlags() {
+    state.held = false;
+    state.holdPending = false;
+    state.jogging = false;
+  }
+
+  function startPing() {
+    stopPing();
+    pingTimer = setInterval(() => send("PING"), PING_INTERVAL_MS);
+  }
+  function stopPing() {
+    if (pingTimer) clearInterval(pingTimer);
+    pingTimer = null;
+  }
+
+  // ---------- Incoming line handling ----------
+  function handleLine(line) {
+    if (!line) return;
+
+    if (line === "READY") {
+      appendLog("← READY", "rx");
+      return;
+    }
+    if (line.startsWith("POS ")) {
+      const parts = line.split(" ");
+      state.pos1 = parseInt(parts[1], 10) || 0;
+      state.pos2 = parseInt(parts[2], 10) || 0;
+      const motionState = parts[3] || "IDLE";
+      state.busy = motionState === "MOVING" || motionState === "HELD";
+      state.held = motionState === "HELD";
+      if (state.held) state.holdPending = false;
+      state.fault = motionState === "FAULT";
+      if (!state.busy) {
+        // A POS that left the board just before our JOG_TO must not cancel it.
+        if (Date.now() - lastJogSendAt > 600) state.jogging = false;
+        state.holdPending = false;
+        if (state.bs.active) endBorescope("");
+      }
+      document.body.classList.toggle("state-fault", state.fault);
+      const waiters = posWaiters;
+      posWaiters = [];
+      waiters.forEach((w) => w({ pos1: state.pos1, pos2: state.pos2 }));
+      refreshUi();
+      return;
+    }
+    if (line === "HELD") {
+      appendLog("← HELD — paused, tap RESUME to finish", "rx");
+      state.held = true;
+      state.holdPending = false;
+      state.busy = true;
+      send("STATUS");
+      refreshUi();
+      return;
+    }
+    if (line.startsWith("BS ")) {
+      const parts = line.split(" ");
+      state.bs.active = true;
+      state.bs.phase = parts[1] || "";
+      state.bs.pass = parseInt(parts[2], 10) || 0;
+      state.bs.passes = parseInt(parts[3], 10) || 0;
+      appendLog("← " + line, "rx");
+      el("bsProgress").textContent = bsPhaseText(state.bs);
+      if (state.bs.phase === "READY") {
+        el("bsReadyText").textContent = "The jig is at the set-up position (" +
+          fmtMm(state.bs.lengthMm + BS_CLEARANCE_MM) + "). Insert and secure the borescope and check the camera view.";
+        el("bsReadyModal").classList.add("open");
+      } else {
+        el("bsReadyModal").classList.remove("open");
+      }
+      refreshUi();
+      return;
+    }
+    if (line.startsWith("OK ")) {
+      if (line.startsWith("OK JOG_TO ")) return; // drag-bar updates: up to 10 a second, not worth logging
+      appendLog("← " + line, "rx");
+      if (line === "OK HOLD") { if (!state.held) state.holdPending = true; }
+      else if (line === "OK RESUME") { state.held = false; state.holdPending = false; }
+      else if (line === "OK JOG_DONE") { state.jogging = false; send("STATUS"); }
+      refreshUi();
+      return;
+    }
+    if (line.startsWith("DONE ")) {
+      appendLog("← " + line, "rx");
+      state.busy = false;
+      clearMotionFlags();
+      if (state.bs.active) endBorescope(line === "DONE PROFILE_BS" ? "Borescope scan finished ✓" : "Borescope scan stopped (" + line.slice(5) + ")");
+      send("STATUS"); // the board stops streaming POS once idle — fetch the final position
+      refreshUi();
+      return;
+    }
+    if (line === "BUSY") {
+      appendLog("← BUSY (rig already in motion)", "err");
+      return;
+    }
+    if (line.startsWith("ERROR ")) {
+      appendLog("← " + line, "err");
+      const reason = line.slice("ERROR ".length);
+      if (reason === "WATCHDOG_TIMEOUT" || reason === "FAULT_ACTIVE") {
+        state.fault = true;
+        state.busy = false;
+        clearMotionFlags();
+        endBorescope(state.bs.active ? "Borescope scan aborted (" + reason.replace(/_/g, " ") + ")" : "");
+        document.body.classList.add("state-fault");
+        el("faultReason").textContent = "⛔ FAULT — " + reason.replace(/_/g, " ");
+      } else {
+        state.holdPending = false; // e.g. CANNOT_HOLD / STOPPING
+        send("STATUS");            // re-sync busy/held with the board
+      }
+      refreshUi();
+      return;
+    }
+    appendLog("← " + line, "rx");
+  }
+
+  // ---------- Validation ----------
+  function validateFloat(raw, min, max) {
+    if (raw === "" || raw === null) return { ok: false, msg: "Enter a value." };
+    const v = Number(raw);
+    if (Number.isNaN(v)) return { ok: false, msg: "Not a valid number." };
+    if (v < min || v > max) return { ok: false, msg: `Must be between ${min} and ${max}.` };
+    return { ok: true, value: v };
+  }
+  function validateInt(raw, min, max) {
+    if (raw === "" || raw === null) return { ok: false, msg: "Enter a value." };
+    if (!/^-?\d+$/.test(raw.trim())) return { ok: false, msg: "Whole numbers only." };
+    const v = parseInt(raw, 10);
+    if (v < min || v > max) return { ok: false, msg: `Must be between ${min} and ${max}.` };
+    return { ok: true, value: v };
+  }
+  function validateRpm(raw) {
+    // No UI-side ceiling — the firmware is the authority on the real
+    // hardware speed limit and rejects out-of-range values on its own.
+    if (raw === "" || raw === null) return { ok: false, msg: "Enter a value." };
+    const v = Number(raw);
+    if (Number.isNaN(v)) return { ok: false, msg: "Not a valid number." };
+    if (v === 0) return { ok: false, msg: "Must be non-zero." };
+    return { ok: true, value: v };
+  }
+  function validatePositiveRpm(raw) {
+    // MOVE_TO takes speed as a magnitude — direction comes from the angle's sign.
+    if (raw === "" || raw === null) return { ok: false, msg: "Enter a value." };
+    const v = Number(raw);
+    if (Number.isNaN(v)) return { ok: false, msg: "Not a valid number." };
+    if (v <= 0) return { ok: false, msg: "Must be greater than 0." };
+    return { ok: true, value: v };
+  }
+
+  function wireSignToggle(btnId, inputId) {
+    // Many Android numeric keyboards omit a minus key — this button
+    // guarantees negative values are always reachable.
+    document.querySelectorAll(`[data-sign-for="${inputId}"]`).forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const input = el(inputId);
+        const v = input.value.trim();
+        if (v.startsWith("-")) input.value = v.slice(1);
+        else if (v.length) input.value = "-" + v;
+        else input.value = "-";
+        input.dispatchEvent(new Event("input"));
+        input.focus();
+      });
+    });
+  }
+  wireSignToggle("rotateInput", "rotateInput");
+  wireSignToggle("rotaryInput", "rotaryInput");
+  wireSignToggle("moveToDistInput", "moveToDistInput");
+
+  function setupLiveValidation(inputId, errorId, validator, min, max) {
+    el(inputId).addEventListener("input", () => {
+      const result = validator(el(inputId).value, min, max);
+      el(inputId).classList.toggle("invalid", !result.ok);
+      el(errorId).textContent = el(inputId).value === "" ? "" : (result.ok ? "" : result.msg);
+    });
+  }
+  setupLiveValidation("rotateInput", "rotateError", validateRpm);
+  setupLiveValidation("rotaryInput", "rotaryError", validateRpm);
+  setupLiveValidation("moveToDistInput", "moveToError", validateDistance);
+  setupLiveValidation("moveToRpmInput", "moveToError", validatePositiveRpm);
+  setupLiveValidation("wtRpmInput", "wtError", validatePositiveRpm);
+  setupLiveValidation("utRotaryRpmInput", "utError", validateRpm);
+  setupLiveValidation("utLinearRpmInput", "utError", validateRpm);
+
+  // ---------- Actions ----------
+  el("rotateBtn").addEventListener("click", () => {
+    const r = validateRpm(el("rotateInput").value);
+    if (!r.ok) { el("rotateError").textContent = r.msg; return; }
+    send("SPIN " + r.value);
+  });
+
+  el("rotaryBtn").addEventListener("click", () => {
+    const r = validateRpm(el("rotaryInput").value);
+    if (!r.ok) { el("rotaryError").textContent = r.msg; return; }
+    send("ROTARY " + r.value);
+  });
+
+  el("moveToBtn").addEventListener("click", () => {
+    const dist = validateDistance(el("moveToDistInput").value);
+    if (!dist.ok) { el("moveToError").textContent = dist.msg; return; }
+    const rpm = validatePositiveRpm(el("moveToRpmInput").value);
+    if (!rpm.ok) { el("moveToError").textContent = rpm.msg; return; }
+    send("MOVE_TO " + mmToDegrees(dist.value) + " " + rpm.value);
+  });
+
+  el("homeBtn").addEventListener("click", () => el("homeModal").classList.add("open"));
+
+  el("profileWTBtn").addEventListener("click", () => {
+    const rpm = validatePositiveRpm(el("wtRpmInput").value);
+    if (!rpm.ok) { el("wtError").textContent = rpm.msg; return; }
+    send("PROFILE_WT " + rpm.value);
+  });
+  el("profileUTBtn").addEventListener("click", () => {
+    const rotary = validateRpm(el("utRotaryRpmInput").value);
+    if (!rotary.ok) { el("utError").textContent = rotary.msg; return; }
+    const linear = validateRpm(el("utLinearRpmInput").value);
+    if (!linear.ok) { el("utError").textContent = linear.msg; return; }
+    send("PROFILE_UT " + rotary.value + " " + linear.value);
+  });
+  el("profileECBtn").addEventListener("click", () => send("PROFILE_EC"));
+  el("homeCancelBtn").addEventListener("click", () => el("homeModal").classList.remove("open"));
+  el("homeConfirmBtn").addEventListener("click", () => {
+    el("homeModal").classList.remove("open");
+    send("HOME");
+  });
+
+  el("bigStopBtn").addEventListener("click", () => send("STOP")); // soft: firmware ramps the spin down (~1s), DONE STOP arrives when halted
+  el("estopBtn").addEventListener("click", () => send("ESTOP")); // instant pulse cut — genuine emergencies only (regen spike risk at high RPM)
+
+  el("clearFaultBtn").addEventListener("click", () => {
+    send("CLEAR");
+    state.fault = false;
+    document.body.classList.remove("state-fault");
+    refreshUi();
+  });
+
+  el("applyAdvBtn").addEventListener("click", () => {
+    const fields = [
+      { id: "speed1", cmd: "SET_SPEED_1", max: SPEED_MAX },
+      { id: "accel1", cmd: "SET_ACCEL_1", max: ACCEL_MAX },
+      { id: "stopDecel1", cmd: "SET_STOP_DECEL_1", max: STOP_DECEL_MAX },
+      { id: "speed2", cmd: "SET_SPEED_2", max: SPEED_MAX },
+      { id: "accel2", cmd: "SET_ACCEL_2", max: ACCEL_MAX },
+    ];
+    el("advError").textContent = "";
+    for (const f of fields) {
+      const raw = el(f.id).value.trim();
+      if (raw === "") continue;
+      const r = validateFloat(raw, 0.0001, f.max);
+      if (!r.ok) { el("advError").textContent = `${f.id}: ${r.msg}`; return; }
+    }
+    for (const f of fields) {
+      const raw = el(f.id).value.trim();
+      if (raw === "") continue;
+      send(f.cmd + " " + raw);
+    }
+  });
+
+  // ---------- v2: HOLD / RESUME ----------
+  el("holdBtn").addEventListener("click", () => send(state.held ? "RESUME" : "HOLD"));
+
+  // ---------- v2: Set 0 ----------
+  el("zero1Btn").addEventListener("click", () => send("ZERO_1"));
+  el("zero2Btn").addEventListener("click", () => send("ZERO_2"));
+
+  // ---------- v2: Find home switch (datum) ----------
+  el("seekHomeBtn").addEventListener("click", () => send("SEEK_HOME 200"));
+
+  // ---------- v2: helpers ----------
+  function fmtMm(mm) { return mm.toFixed(1) + " mm"; }
+  function posMm() { return state.pos1 / STEPS_PER_MM; }
+  function posDeg360() { return (((state.pos2 * 360 / STEPS_PER_REV_2) % 360) + 360) % 360; }
+  function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+
+  // ---------- v2: jog bar ----------
+  function jogRange() {
+    if (state.bs.active && state.bs.lengthMm > 0 && state.bs.phase !== "SEEK" && state.bs.phase !== "SETUP") {
+      return { min: 0, max: state.bs.lengthMm };
+    }
+    return { min: 0, max: JOG_BAR_MAX_MM };
+  }
+  function canJog() {
+    return state.connected && !state.fault && !state.holdPending &&
+      (!state.busy || state.held || state.jogging) && state.bs.phase !== "READY";
+  }
+  function jogRpm() {
+    const r = validatePositiveRpm(el("jogRpmInput").value);
+    if (!r.ok) { el("jogError").textContent = "Jog speed: " + r.msg; return null; }
+    el("jogError").textContent = "";
+    return r.value;
+  }
+  function jogTo(mm, quiet) {
+    const rpm = jogRpm();
+    if (rpm === null) return false;
+    lastJogSendAt = Date.now();
+    lastJogTargetMm = mm;
+    state.jogging = true;
+    send("JOG_TO " + Math.round(mm * STEPS_PER_MM) + " " + rpm, quiet);
+    return true;
+  }
+  const bar = el("jogBar");
+  let drag = null;
+  function mmFromPointer(e) {
+    const r = bar.getBoundingClientRect();
+    const range = jogRange();
+    const frac = clamp((e.clientX - r.left) / r.width, 0, 1);
+    return Math.round((range.min + frac * (range.max - range.min)) * 10) / 10;
+  }
+  function flushDrag() {
+    if (!drag || drag.target === drag.sent) return;
+    drag.sent = drag.target;
+    jogTo(drag.target, true);
+  }
+  function endDrag() {
+    if (!drag) return;
+    clearInterval(drag.timer);
+    drag = null;
+    bar.classList.remove("dragging");
+    send("JOG_STOP"); // the jig eases to a stop right where it is
+    refreshUi();
+  }
+  bar.addEventListener("pointerdown", (e) => {
+    if (drag || !canJog() || jogRpm() === null) return;
+    e.preventDefault();
+    try { bar.setPointerCapture(e.pointerId); } catch (_) {}
+    drag = { id: e.pointerId, target: mmFromPointer(e), sent: null, timer: null };
+    bar.classList.add("dragging");
+    appendLog("→ jog: press-and-drag", "tx");
+    flushDrag();
+    drag.timer = setInterval(flushDrag, JOG_SEND_MS);
+    refreshUi();
+  });
+  bar.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag.target = mmFromPointer(e);
+    refreshJogBar();
+  });
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach((t) =>
+    bar.addEventListener(t, (e) => { if (drag && e.pointerId === drag.id) endDrag(); }));
+
+  document.querySelectorAll("[data-nudge]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (!canJog() || drag) return;
+      const base = (state.jogging && lastJogTargetMm !== null) ? lastJogTargetMm : posMm();
+      jogTo(Math.round((base + Number(btn.dataset.nudge)) * 100) / 100, false);
+      refreshUi();
+    });
+  });
+
+  // ---------- v2: defect pins ----------
+  function savePinsLocal() {
+    try { localStorage.setItem(PINS_STORE_KEY, JSON.stringify({ partId: el("partIdInput").value, pins })); } catch (_) {}
+  }
+  function loadPinsLocal() {
+    try {
+      const d = JSON.parse(localStorage.getItem(PINS_STORE_KEY) || "null");
+      if (d && Array.isArray(d.pins)) { pins = cleanPins(d.pins) || []; el("partIdInput").value = d.partId || ""; }
+    } catch (_) {}
+  }
+  function cleanPins(list) {
+    const out = [];
+    for (const p of list) {
+      const n = Number(p.n), mm = Number(p.mm), deg = Number(p.deg);
+      if (!Number.isFinite(n) || !Number.isFinite(mm) || !Number.isFinite(deg)) return null;
+      out.push({ n: Math.round(n), mm, deg: ((deg % 360) + 360) % 360, note: String(p.note || ""), recordedAt: String(p.recordedAt || "") });
+    }
+    return out;
+  }
+  function canRecord() {
+    return state.connected && !state.fault && (!state.busy || state.held) && !state.jogging && !state.holdPending && !drag;
+  }
+  function renderPins() {
+    const list = el("pinList");
+    list.innerHTML = "";
+    if (!pins.length) {
+      const li = document.createElement("li");
+      li.className = "empty-pins";
+      li.textContent = "No defects recorded yet.";
+      list.appendChild(li);
+    }
+    const idle = state.connected && !state.busy && !state.fault;
+    for (const p of pins) {
+      const li = document.createElement("li");
+      li.className = "pin-row";
+      li.dataset.pin = p.n;
+      const num = document.createElement("div");
+      num.className = "pin-num";
+      num.textContent = "Pin " + p.n;
+      const mid = document.createElement("div");
+      const pos = document.createElement("div");
+      pos.className = "pin-pos";
+      pos.textContent = fmtMm(p.mm) + " · " + p.deg.toFixed(1) + "°";
+      const note = document.createElement("input");
+      note.className = "pin-note";
+      note.type = "text";
+      note.placeholder = "Note (e.g. indication type, size)";
+      note.value = p.note;
+      note.addEventListener("input", () => { p.note = note.value; savePinsLocal(); });
+      mid.append(pos, note);
+      const actions = document.createElement("div");
+      actions.className = "pin-actions";
+      const go = document.createElement("button");
+      go.type = "button";
+      go.textContent = "Go";
+      go.className = "go";
+      go.disabled = !idle;
+      go.addEventListener("click", () => goToPin(p));
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "del";
+      del.textContent = "✕";
+      del.title = "Delete pin " + p.n;
+      del.addEventListener("click", () => {
+        if (!confirm("Delete pin " + p.n + "?")) return;
+        pins = pins.filter((x) => x !== p);
+        savePinsLocal();
+        renderPins();
+        refreshJogBar();
+      });
+      actions.append(go, del);
+      li.append(num, mid, actions);
+      list.appendChild(li);
+    }
+  }
+  el("recordPinBtn").addEventListener("click", async () => {
+    if (!canRecord()) return;
+    const p = await requestPos();
+    if (!p) { el("jogError").textContent = "No position reply from the Arduino — try again."; return; }
+    const n = pins.reduce((m, x) => Math.max(m, x.n), 0) + 1;
+    const pin = {
+      n,
+      mm: Math.round(p.pos1 / STEPS_PER_MM * 100) / 100,
+      deg: Math.round(posDeg360() * 10) / 10,
+      note: state.bs.active ? "Borescope pass " + state.bs.pass + "/" + state.bs.passes : "",
+      recordedAt: new Date().toISOString(),
+    };
+    pins.push(pin);
+    appendLog("Recorded pin " + n + " at " + fmtMm(pin.mm) + ", " + pin.deg.toFixed(1) + "°", "sys");
+    savePinsLocal();
+    renderPins();
+    refreshJogBar();
+  });
+  async function goToPin(p) {
+    const lin = validatePositiveRpm(el("jogRpmInput").value);
+    const rot = validatePositiveRpm(el("goRotaryRpmInput").value);
+    if (!lin.ok) { el("jogError").textContent = "Jog / Go speed: " + lin.msg; return; }
+    if (!rot.ok) { el("jogError").textContent = "Go rotary speed: " + rot.msg; return; }
+    el("jogError").textContent = "";
+    const now = await requestPos();
+    if (!now) { el("jogError").textContent = "No position reply from the Arduino — try again."; return; }
+    // Rotary: turn the short way round to the pin's angle.
+    const target2Raw = Math.round(p.deg / 360 * STEPS_PER_REV_2);
+    let d = ((target2Raw - now.pos2) % STEPS_PER_REV_2 + STEPS_PER_REV_2) % STEPS_PER_REV_2;
+    if (d > STEPS_PER_REV_2 / 2) d -= STEPS_PER_REV_2;
+    send("GOTO " + Math.round(p.mm * STEPS_PER_MM) + " " + (now.pos2 + d) + " " + lin.value + " " + rot.value);
+  }
+  function fileStamp() {
+    const d = new Date(), z = (v) => String(v).padStart(2, "0");
+    return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()) + "_" + z(d.getHours()) + z(d.getMinutes());
+  }
+  el("savePinsBtn").addEventListener("click", () => {
+    const partId = el("partIdInput").value.trim();
+    const data = {
+      format: "rig-defect-pins",
+      version: 1,
+      partId,
+      savedAt: new Date().toISOString(),
+      datum: "Jig: 0 mm = 5 mm off the home switch (Find home switch). Product: 0° = reference mark (Set 0).",
+      pins: pins.map((p) => ({ n: p.n, mm: p.mm, deg: p.deg, note: p.note, recordedAt: p.recordedAt })),
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "defect-pins_" + ((partId.replace(/[^A-Za-z0-9_-]+/g, "-")) || "part") + "_" + fileStamp() + ".json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    appendLog("Saved " + pins.length + " pin(s) to " + a.download, "sys");
+  });
+  el("openPinsBtn").addEventListener("click", () => el("openPinsFile").click());
+  el("openPinsFile").addEventListener("change", async () => {
+    const f = el("openPinsFile").files[0];
+    el("openPinsFile").value = "";
+    if (!f) return;
+    try {
+      const d = JSON.parse(await f.text());
+      const list = d && Array.isArray(d.pins) ? cleanPins(d.pins) : null;
+      if (!list) throw new Error("not a defect-pins file");
+      if (pins.length && !confirm("Replace the " + pins.length + " pin(s) on screen with the " + list.length + " in " + f.name + "?")) return;
+      pins = list;
+      el("partIdInput").value = d.partId || "";
+      savePinsLocal();
+      renderPins();
+      refreshJogBar();
+      el("jogError").textContent = "";
+      appendLog("Opened " + f.name + ": " + list.length + " pin(s)" + (d.partId ? " for " + d.partId : ""), "sys");
+    } catch (err) {
+      el("jogError").textContent = "Couldn't open " + f.name + ": " + err.message;
+    }
+  });
+  el("clearPinsBtn").addEventListener("click", () => {
+    if (!pins.length || !confirm("Clear all " + pins.length + " pin(s)? Save them to a file first if you need them.")) return;
+    pins = [];
+    savePinsLocal();
+    renderPins();
+    refreshJogBar();
+  });
+  el("partIdInput").addEventListener("input", savePinsLocal);
+
+  // ---------- v2: borescope ----------
+  function readBsInputs() {
+    const len = validateFloat(el("bsLengthInput").value, 0, BS_LENGTH_MAX_MM);
+    if (!len.ok || len.value <= 0) return { ok: false, msg: "Bore length: " + (len.ok ? "Must be greater than 0." : len.msg) };
+    const cov = validateFloat(el("bsCoverageInput").value, 0, 360);
+    if (!cov.ok || cov.value <= 0) return { ok: false, msg: "Degrees per pass: " + (cov.ok ? "Must be greater than 0." : cov.msg) };
+    const lin = validatePositiveRpm(el("bsLinearRpmInput").value);
+    if (!lin.ok) return { ok: false, msg: "Linear speed: " + lin.msg };
+    const rot = validatePositiveRpm(el("bsRotaryRpmInput").value);
+    if (!rot.ok) return { ok: false, msg: "Rotary speed: " + rot.msg };
+    return { ok: true, len: len.value, cov: cov.value, lin: lin.value, rot: rot.value };
+  }
+  function bsPasses(cov) { return Math.max(1, Math.ceil(360 / cov - 0.0001)); }
+  function updateBsPlan() {
+    const r = readBsInputs();
+    if (!r.ok) return;
+    const n = bsPasses(r.cov), turn = 360 / n;
+    let t = n + (n === 1 ? " pass" : " passes") + " — in and out " + n + "×, turning the product " +
+      (Number.isInteger(turn) ? turn : turn.toFixed(1)) + "° between passes" +
+      (Math.abs(turn - r.cov) > 0.05 ? " (evened out so the passes overlap a little)" : "") +
+      ". Set-up position " + fmtMm(r.len + BS_CLEARANCE_MM) + ". Linear " + r.lin + " RPM ≈ " + (r.lin * 5 / 60).toFixed(1) + " mm/s.";
+    if (r.len + BS_CLEARANCE_MM > JOG_BAR_MAX_MM) t += " ⚠ Needs " + fmtMm(r.len + BS_CLEARANCE_MM) + " of travel — check the track is long enough.";
+    el("bsPlan").textContent = t;
+  }
+  ["bsLengthInput", "bsCoverageInput", "bsLinearRpmInput", "bsRotaryRpmInput"].forEach((id) =>
+    el(id).addEventListener("input", () => { el("bsError").textContent = ""; updateBsPlan(); }));
+  el("profileBSBtn").addEventListener("click", () => {
+    const r = readBsInputs();
+    if (!r.ok) { el("bsError").textContent = r.msg; return; }
+    el("bsError").textContent = "";
+    state.bs.lengthMm = r.len;
+    el("bsProgress").textContent = "Starting…";
+    send("PROFILE_BS " + r.len + " " + r.cov + " " + r.lin + " " + r.rot);
+  });
+  function bsPhaseText(bs) {
+    const of = " (pass " + bs.pass + " of " + bs.passes + ")";
+    switch (bs.phase) {
+      case "SEEK": return "Finding the home switch…";
+      case "SETUP": return "Moving out to the set-up position…";
+      case "READY": return "Waiting — set up the borescope";
+      case "IN": return "Moving in to home" + of;
+      case "OUT": return "Moving out to the far end" + of;
+      case "ROTATE": return "Turning the product for pass " + (bs.pass + 1) + " of " + bs.passes;
+      default: return bs.phase;
+    }
+  }
+  function endBorescope(msg) {
+    state.bs.active = false;
+    state.bs.phase = "";
+    el("bsReadyModal").classList.remove("open");
+    if (msg !== undefined && el("bsProgress")) el("bsProgress").textContent = msg;
+  }
+  el("bsGoBtn").addEventListener("click", () => { el("bsReadyModal").classList.remove("open"); send("BS_GO"); });
+  el("bsCancelBtn").addEventListener("click", () => { el("bsReadyModal").classList.remove("open"); send("STOP"); });
+
+  function refreshJogBar() {
+    const range = jogRange();
+    const span = range.max - range.min || 1;
+    const pct = (mm) => clamp((mm - range.min) / span * 100, 0, 100) + "%";
+    const now = posMm();
+    el("jogFill").style.width = pct(now);
+    el("jogNow").style.left = pct(now);
+    el("jogTarget").style.left = pct(drag ? drag.target : now);
+    el("jogMinLbl").textContent = range.min + " mm";
+    el("jogMaxLbl").textContent = range.max + " mm";
+    el("jogReadout").textContent = drag ? "→ " + fmtMm(drag.target) + "  (now " + fmtMm(now) + ")" : "now " + fmtMm(now);
+    bar.setAttribute("aria-valuemin", range.min);
+    bar.setAttribute("aria-valuemax", range.max);
+    bar.setAttribute("aria-valuenow", now.toFixed(1));
+    const pinsEl = el("jogPins");
+    pinsEl.innerHTML = "";
+    for (const p of pins) {
+      if (p.mm < range.min || p.mm > range.max) continue;
+      const m = document.createElement("div");
+      m.className = "jogbar-pin";
+      m.style.left = pct(p.mm);
+      m.title = "Pin " + p.n;
+      pinsEl.appendChild(m);
+    }
+  }
+
+  el("connectBtn").addEventListener("click", () => {
+    if (state.connected) disconnect(false); else connect();
+  });
+  el("bigConnectBtn").addEventListener("click", connect);
+
+  // ---------- UI refresh ----------
+  function refreshUi() {
+    document.body.classList.toggle("state-disconnected", !state.connected);
+
+    const pill = el("statusPill");
+    pill.classList.remove("connecting", "connected", "disconnected");
+    if (state.connecting) { pill.textContent = "Connecting…"; pill.classList.add("connecting"); }
+    else if (state.connected) { pill.textContent = "Connected"; pill.classList.add("connected"); }
+    else { pill.textContent = "Disconnected"; pill.classList.add("disconnected"); }
+
+    const connectBtn = el("connectBtn");
+    connectBtn.textContent = state.connected ? "Disconnect" : (state.connecting ? "Connecting…" : "Connect");
+    connectBtn.classList.toggle("disconnect", state.connected);
+    connectBtn.disabled = state.connecting;
+
+    const actionsEnabled = state.connected && !state.busy && !state.fault;
+    el("rotateBtn").disabled = !actionsEnabled;
+    el("rotaryBtn").disabled = !actionsEnabled;
+    el("moveToBtn").disabled = !actionsEnabled;
+    el("homeBtn").disabled = !actionsEnabled;
+    el("profileWTBtn").disabled = !actionsEnabled;
+    el("profileUTBtn").disabled = !actionsEnabled;
+    el("profileECBtn").disabled = !actionsEnabled;
+    el("profileBSBtn").disabled = !actionsEnabled;
+    el("seekHomeBtn").disabled = !actionsEnabled;
+    el("zero1Btn").disabled = !actionsEnabled;
+    el("zero2Btn").disabled = !actionsEnabled;
+    el("bigStopBtn").disabled = !(state.connected && state.busy);
+
+    const holdBtn = el("holdBtn");
+    holdBtn.classList.toggle("resume", state.held);
+    el("holdIcon").textContent = state.held ? "▶" : "⏸";
+    el("holdLabel").textContent = state.held ? "RESUME" : (state.holdPending ? "HOLDING…" : "HOLD");
+    holdBtn.disabled = !(state.connected && state.busy && !state.fault && !state.holdPending &&
+      state.bs.phase !== "READY" && !(state.held && (state.jogging || drag)));
+
+    const jogOk = canJog();
+    bar.classList.toggle("disabled", !jogOk && !drag);
+    document.querySelectorAll("[data-nudge]").forEach((b) => { b.disabled = !jogOk || !!drag; });
+    el("recordPinBtn").disabled = !canRecord();
+    document.querySelectorAll("#pinList .pin-actions .go").forEach((b) => { b.disabled = !actionsEnabled; });
+    refreshJogBar();
+    el("estopBtn").disabled = !state.connected;
+
+    // Jig travel: every 72° of Motor 1 shaft rotation moves the jig 1 mm
+    // along the worm screw, so mm = degrees / 72 = steps * 5 / STEPS_PER_REV.
+    el("pos1Deg").textContent = (state.pos1 * 360 / STEPS_PER_REV / DEG_PER_MM).toFixed(1) + " mm";
+    el("pos2Steps").textContent = (state.pos2 * 360 / STEPS_PER_REV_2).toFixed(1) + "°";
+    el("lastCommand").textContent = state.lastCommand;
+
+    const stateItem = el("stateItem");
+    const motionEl = el("motionState");
+    stateItem.classList.remove("motion-idle", "motion-moving", "motion-fault");
+    stateItem.classList.remove("motion-held");
+    if (state.fault) { motionEl.textContent = "FAULT"; stateItem.classList.add("motion-fault"); }
+    else if (state.held) { motionEl.textContent = state.jogging ? "HELD · JOGGING" : "HELD"; stateItem.classList.add("motion-held"); }
+    else if (state.holdPending) { motionEl.textContent = "HOLDING…"; stateItem.classList.add("motion-moving"); }
+    else if (state.busy) { motionEl.textContent = "MOVING"; stateItem.classList.add("motion-moving"); }
+    else { motionEl.textContent = "IDLE"; stateItem.classList.add("motion-idle"); }
+  }
+
+  loadPinsLocal();
+  renderPins();
+  refreshUi();
+})();
+</script>
+</body>
+</html>
